@@ -81,8 +81,8 @@ acrface-web/
 
 Sistem menggunakan embedding wajah berdimensi 512 dan Cosine Similarity untuk menghitung kemiripan wajah.
 
-- Similarity >= 0.80: DITERIMA.
-- Similarity < 0.80: DITOLAK.
+- Similarity >= 0.65: DITERIMA.
+- Similarity < 0.65: DITOLAK.
 
 ## Keamanan Data
 
