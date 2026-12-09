@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FaceAuth - Verifikasi Wajah ArcFace</title>
+<style>
+:root{--bg:#f3f5fa;--card:#fff;--tx:#1b1e2b;--mut:#6b7186;--pr:#4f46e5;--ok:#16a34a;--no:#dc2626;--bd:#dfe3ee}
+@media(prefers-color-scheme:dark){:root{--bg:#0e111d;--card:#181c2e;--tx:#eef0f8;--mut:#9aa1b8;--bd:#2a3046}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif;display:flex;justify-content:center;padding:16px}
+main{width:100%;max-width:420px}
+h1{font-size:1.3rem;text-align:center}
+section{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:20px}
+input{width:100%;padding:13px;margin:6px 0 12px;border:1px solid var(--bd);border-radius:10px;background:transparent;color:var(--tx);font-size:1rem}
+.pw-wrap{position:relative}
+.pw-wrap input{padding-right:44px}
+.pw-toggle{position:absolute;right:4px;top:10px;width:36px;height:36px;padding:0;margin:0;background:transparent;border:0;border-radius:8px;color:var(--mut);font-size:1.2rem;line-height:1;display:flex;align-items:center;justify-content:center}
+.pw-toggle:hover{color:var(--tx)}
+.pw-toggle img{width:26px;height:26px;object-fit:contain}
+button{width:100%;padding:14px;border:0;border-radius:10px;background:var(--pr);color:#fff;font-size:1rem;font-weight:600;margin-top:4px}
+button.s{background:transparent;color:var(--pr)}
+button:disabled{opacity:.5}
+.v{position:relative;aspect-ratio:3/4;background:#000;border-radius:14px;overflow:hidden;margin-bottom:12px}
+video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.ov{position:absolute;inset:12% 18%;border:3px dashed #fff8;border-radius:50%}
+#msg,.msg{text-align:center;color:var(--mut);min-height:1.4em;margin:6px 0}
+.badge{font-size:1.6rem;font-weight:800;text-align:center;padding:14px;border-radius:12px;margin:12px 0;color:#fff}
+.DITERIMA{background:var(--ok)}
+.DITOLAK{background:var(--no)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px}
+dt{color:var(--mut)}
+dd{margin:0;word-break:break-all;text-align:right}
+</style>
+</head>
+<body>
+<main>
+<h1 style="display:flex;flex-direction:column;align-items:center;gap:8px">
+  <img src="face-id.jpg" alt="Logo" style="width:56px;height:56px;object-fit:contain">
+  FaceAuth
+  <small style="font-weight:400;color:var(--mut)">Verifikasi Wajah dengan ArcFace</small>
+</h1>
+
+<!-- LAYAR 1: LOGIN -->
+<section id="login">
+  <label>Email<input id="le" type="email" autocomplete="username"></label>
+  <label>Password</label>
+  <div class="pw-wrap">
+    <input id="lp" type="password" autocomplete="current-password">
+    <button type="button" class="pw-toggle" data-for="lp" onclick="togglePw(this)" aria-label="Tampilkan password"><img src="terkunci.png" alt=""></button>
+  </div>
+  <button id="lb">Login</button>
+  <button class="s" onclick="show('reg')">Belum punya akun? Daftar</button>
+  <div id="lm" class="msg"></div>
+</section>
+
+<!-- LAYAR 2: DAFTAR -->
+<section id="reg" hidden>
+  <label>Email<input id="re" type="email"></label>
+  <label>Password (minimal 8 karakter)</label>
+  <div class="pw-wrap">
+    <input id="rp" type="password" autocomplete="new-password">
+    <button type="button" class="pw-toggle" data-for="rp" onclick="togglePw(this)" aria-label="Tampilkan password"><img src="terkunci.png" alt=""></button>
+  </div>
+  <button id="rb">Lanjut: Scan Wajah</button>
+  <button class="s" onclick="show('login')">Kembali ke Login</button>
+  <div id="rm" class="msg"></div>
+</section>
+
+<!-- LAYAR 3: KAMERA -->
+<section id="cam" hidden>
+  <div class="v"><video id="video" autoplay playsinline muted></video><div class="ov"></div></div>
+  <div id="msg"></div>
+  <button id="cb">Scan Wajah</button>
+  <button class="s" onclick="show('login')">Batal</button>
+</section>
+
+<!-- LAYAR 4: HASIL -->
+<section id="res" hidden>
+  <div id="badge" class="badge"></div>
+  <dl>
+    <dt>Akun</dt><dd id="r_em"></dd>
+    <dt>Skor kemiripan</dt><dd id="r_sc"></dd>
+    <dt>Threshold</dt><dd id="r_th"></dd>
+    <dt>Waktu total</dt><dd id="r_tt"></dd>
+    <dt>Waktu server</dt><dd id="r_ts"></dd>
+  </dl>
+  <p id="r_ms" style="text-align:center"></p>
+  <button id="again">Verifikasi Ulang</button>
+  <button class="s" id="out">Logout</button>
+</section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+let stream, mode, pending;
+
+// Tampil/sembunyikan isi field password
+function togglePw(btn){
+  const inp = document.getElementById(btn.dataset.for);
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  btn.querySelector('img').src = show ? 'terbuka.png' : 'terkunci.png';
+  btn.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+}
+
+// Kirim permintaan ke api.php
+const api = (a, d) => fetch('api.php?action=' + a, {
+  method: 'POST',
+  headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify(d || {})
+}).then(r => r.json()).catch(() => ({ok: false, message: 'Gagal terhubung ke server.'}));
+
+// Pindah layar
+function show(id){
+  document.querySelectorAll('section').forEach(s => s.hidden = s.id !== id);
+  if (id !== 'cam') stopCam();
+  document.querySelectorAll('.msg').forEach(m => m.textContent = '');
+}
+
+// Nyalakan kamera depan (butuh izin pengguna)
+async function startCam(){
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {facingMode: 'user', width: {ideal: 640}, height: {ideal: 800}}, audio: false
+    });
+    $('#video').srcObject = stream;
+  } catch (e) {
+    $('#msg').textContent = 'Izin kamera ditolak atau kamera tidak tersedia.';
+  }
+}
+function stopCam(){ if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+
+// Ambil 1 foto dari video
+function snap(){
+  const v = $('#video'), c = document.createElement('canvas');
+  c.width = 480; c.height = Math.round(480 * v.videoHeight / v.videoWidth);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .9);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Tombol LOGIN
+$('#lb').onclick = async () => {
+  $('#lb').disabled = true;
+  const r = await api('login', {email: $('#le').value, password: $('#lp').value});
+  $('#lb').disabled = false;
+  if (!r.ok) { $('#lm').textContent = r.message; return; }
+  mode = 'verify'; show('cam');
+  $('#msg').textContent = 'Login berhasil. Hadapkan wajah ke kamera, lalu tekan Scan Wajah.';
+  startCam();
+};
+
+// Tombol DAFTAR -> lanjut ke kamera
+$('#rb').onclick = () => {
+  if (!$('#re').value || $('#rp').value.length < 8) {
+    $('#rm').textContent = 'Isi email dan password (minimal 8 karakter).'; return;
+  }
+  pending = {email: $('#re').value, password: $('#rp').value};
+  mode = 'register'; show('cam');
+  $('#msg').textContent = 'Hadapkan wajah, lalu tekan Scan Wajah (3 foto otomatis).';
+  startCam();
+};
+
+// Tombol SCAN WAJAH
+$('#cb').onclick = async () => {
+  if (!stream) return;
+  $('#cb').disabled = true;
+  if (mode === 'register') {
+    const imgs = [];
+    for (let i = 1; i <= 3; i++) {
+      $('#msg').textContent = 'Mengambil foto ' + i + '/3... sedikit ubah posisi kepala';
+      imgs.push(snap()); await sleep(900);
+    }
+    $('#msg').textContent = 'Memproses wajah dengan ArcFace...';
+    const r = await api('register', {...pending, images: imgs});
+	if (r.ok) { show('login'); $('#lm').textContent = r.message; }
+	else if (r.code === 'EMAIL_EXISTS' || r.code === 'FACE_EXISTS') {
+  	show('reg'); $('#rm').textContent = r.message;
+	}
+	else { $('#msg').textContent = r.message; }
+  } else {
+    const img = snap();
+    const t0 = performance.now();                  // mulai: foto dikirim
+    const tick = setInterval(() => {
+      $('#msg').textContent = 'Memverifikasi wajah... ' +
+        ((performance.now() - t0) / 1000).toFixed(1) + ' dtk';
+    }, 100);
+
+    const r = await api('verify', {image: img});
+
+    clearInterval(tick);
+    const ms = Math.round(performance.now() - t0); // selesai: status diterima/ditolak
+    if (!r.ok) {
+      $('#msg').textContent = r.message;
+    } else {
+      showResult(r, ms);
+      if (r.log_id) api('timing', {log_id: r.log_id, client_ms: ms}); // simpan ke SQL
+    }
+  }
+  $('#cb').disabled = false;
+};
+
+// Tampilkan hasil verifikasi
+function showResult(r, ms){
+  show('res');
+  const b = $('#badge'); b.textContent = r.status; b.className = 'badge ' + r.status;
+  $('#r_em').textContent = r.email;
+  $('#r_sc').textContent = r.score === null ? '- (wajah tidak terdeteksi)' : r.score.toFixed(4);
+  $('#r_th').textContent = r.threshold;
+  $('#r_tt').textContent = (ms / 1000).toFixed(2) + ' dtk (' + ms + ' ms)';
+  $('#r_ts').textContent = r.server_ms != null ? r.server_ms + ' ms' : '-';
+  $('#r_ms').textContent = r.message;
+}
+$('#again').onclick = () => { mode = 'verify'; show('cam'); $('#msg').textContent = 'Hadapkan wajah ke kamera.'; startCam(); };
+$('#out').onclick = async () => { await api('logout'); show('login'); };
+</script>
+</body>
+</html>
