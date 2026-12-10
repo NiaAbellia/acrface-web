@@ -9,7 +9,7 @@ Sistem autentikasi dan verifikasi wajah berbasis web menggunakan metode ArcFace 
 - Login menggunakan email dan password.
 - Verifikasi wajah melalui kamera.
 - Perhitungan Cosine Similarity.
-- Threshold kemiripan sebesar 0.80.
+- Threshold kemiripan sebesar 0.60.
 - Pengukuran waktu respons server dan client.
 - Penyimpanan riwayat verifikasi pada database MySQL.
 
